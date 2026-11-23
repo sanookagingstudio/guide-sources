@@ -20,9 +20,12 @@ export const metadata: Metadata = {
       { url: `${ICONS}/icon.svg`, type: 'image/svg+xml' },
     ],
     apple: [{ url: `${ICONS}/apple-touch-icon.png`, sizes: '180x180', type: 'image/png' }],
-    other: [{ rel: 'msapplication-TileImage', url: `${ICONS}/mstile-150.png` }],
   },
-  appleWebApp: { capable: true, title: 'แหล่งท่องเที่ยว', statusBarStyle: 'default' },
+  appleWebApp: { capable: true, title: 'คลังเที่ยว', statusBarStyle: 'default' },
+  other: {
+    'msapplication-TileImage': `${ICONS}/mstile-150.png`,
+    'msapplication-TileColor': '#8A5A3B',
+  },
 };
 
 export const viewport: Viewport = {
