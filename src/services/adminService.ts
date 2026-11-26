@@ -1,5 +1,6 @@
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import type { PlaceRecord } from './placesService';
+import { placesGet, placesPost } from './placesApi';
 import { 
   approveLocalPlace, 
   listLocalAuditLogs, 
@@ -62,55 +63,28 @@ export async function getCurrentAdminRole() {
 }
 export async function logAdminAction(action: string, entityType: string, entityId?: string, details?: unknown) {
   if (!isSupabaseConfigured) { logLocalAdminAction(action, entityType, entityId, details); return; }
-  const { data: userData } = await supabase.auth.getUser();
-  await supabase.from('admin_audit_logs').insert({ admin_user_id: userData.user?.id, action, entity_type: entityType, entity_id: entityId, details });
+  // The action being logged has already happened, so a failed audit write must not report it as failed.
+  try {
+    await placesPost({ action: 'audit', audit_action: action, entity_type: entityType, entity_id: entityId, details });
+  } catch (error) {
+    console.warn('Audit log write failed:', error instanceof Error ? error.message : error);
+  }
 }
 export async function approvePlace(place: PlaceRecord) {
   if (!isSupabaseConfigured) return approveLocalPlace(place);
-  const payload = {
-    source_staging_id: place.id || null,
-    name: place.name || '',
-    province: place.province || '',
-    category: place.category || '',
-    other_category: place.other_category || null,
-    sub_category: place.sub_category || null,
-    google_maps_url: place.google_maps_url || null,
-    phone: place.phone || null,
-    recommender: place.recommender || null,
-    suggestion: place.suggestion || null,
-    rating: Number(place.rating || 5),
-    amenities: Array.isArray(place.amenities) ? place.amenities : [],
-    alerts: Array.isArray(place.alerts) ? place.alerts : [],
-    status: 'approved',
-    updated_at: new Date().toISOString()
-  };
-
-  const { data, error } = await supabase
-    .from('production_places')
-    .insert(payload)
-    .select()
-    .single();
-
-  if (error) {
-    throw new Error('Approve production insert failed: ' + error.message);
-  }
-
-  const stagingResult = await supabase
-    .from('staging_places')
-    .update({ status: 'approved', updated_at: new Date().toISOString() })
-    .eq('id', place.id);
-
-  if (stagingResult.error) {
-    throw new Error('Approve staging update failed: ' + stagingResult.error.message);
-  }
-
+  const { data } = await placesPost({ action: 'approve', id: place.id });
   return data as PlaceRecord;
 }
 export async function rejectPlace(id: string, reason: string) {
   if (!isSupabaseConfigured) return rejectLocalPlace(id, reason);
-  const { error } = await supabase.from('staging_places').update({ status: 'rejected', rejection_reason: reason, updated_at: new Date().toISOString() }).eq('id', id); if (error) throw error; await logAdminAction('reject', 'place', id, { reason });
+  await placesPost({ action: 'reject', id, reason });
+  await logAdminAction('reject', 'place', id, { reason });
 }
-export async function listAuditLogs() { if (!isSupabaseConfigured) return listLocalAuditLogs(); const { data, error } = await supabase.from('admin_audit_logs').select('*').order('created_at', { ascending: false }).limit(50); if (error) throw error; return data || []; }
+export async function listAuditLogs() {
+  if (!isSupabaseConfigured) return listLocalAuditLogs();
+  const { data } = await placesGet({ list: 'audit' });
+  return data;
+}
 export async function listUserRoles() { if (!isSupabaseConfigured) return listLocalUserRoles(); const { data, error } = await supabase.from('user_roles').select('*').order('created_at', { ascending: false }); if (error) throw error; return data || []; }
 export async function upsertUserRole(user_id: string, role: AdminRole) { if (!isSupabaseConfigured) return upsertLocalUserRole(user_id, role); const { error } = await supabase.from('user_roles').upsert({ user_id, role }); if (error) throw error; await logAdminAction('upsert_role', 'user_role', user_id, { role }); }
 

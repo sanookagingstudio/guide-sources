@@ -32,7 +32,8 @@ function GuideSourcesApp() {
   const [message, setMessage] = useState('');
   const [pendingFiles, setPendingFiles] = useState<{file: File; type: 'image' | 'video'}[]>([]);
 
-  useEffect(() => { setMessage(form.id ? `กำลังแก้ไข: ${form.name}` : ''); }, [form.id, form.name]);
+  // An emptied form (after a submit) must not wipe the result message.
+  useEffect(() => { if (form.id) setMessage(`กำลังแก้ไข: ${form.name}`); else if (form.name) setMessage(''); }, [form.id, form.name]);
   const editPlace = (place: PlaceRecord) => { setForm({ ...emptyMemberPlace, ...place, status: 'pending' }); setActiveTab('member'); };
   const attachFile = async (file: File | undefined, type: 'image' | 'video') => {
     if (!file) return;
@@ -99,11 +100,24 @@ function GuideSourcesApp() {
       if (duplicate && !confirm(`พบชื่อสถานที่ซ้ำ: ${duplicate.name} ต้องการบันทึกต่อหรือไม่?`)) return;
 
       const saved = await saveStagingPlace(form);
+      // The place is already saved here: a media failure must not ask the visitor to submit it again.
+      let mediaError = '';
       if (saved?.id) {
-        for (const pending of pendingFiles) await uploadPlaceMedia(saved.id, pending.file, pending.type, true);
+        try {
+          for (const pending of pendingFiles) await uploadPlaceMedia(saved.id, pending.file, pending.type, true);
+        } catch (err) {
+          mediaError = err instanceof Error ? err.message : 'unknown error';
+        }
       }
 
-      setMessage(`บันทึกสำเร็จแล้ว: ${saved?.name || form.name} บันทึกลง browser localStorage แล้วและ Search จะโหลดข้อมูลใหม่ทันที`);
+      const ignored = saved.ignored_fields;
+      setMessage([
+        isSupabaseConfigured
+          ? `ส่งข้อมูลเข้าคิวตรวจสอบแล้ว: ${saved?.name || form.name}`
+          : `บันทึกสำเร็จแล้ว: ${saved?.name || form.name} บันทึกลง browser localStorage แล้วและ Search จะโหลดข้อมูลใหม่ทันที`,
+        ignored?.length ? `ช่องที่ระบบยังบันทึกไม่ได้: ${ignored.join(', ')}` : '',
+        mediaError ? `แนบสื่อไม่สำเร็จ: ${mediaError}` : '',
+      ].filter(Boolean).join(' — '));
       setForm(emptyMemberPlace);
       setPendingFiles([]);
       setRefreshKey((v) => v + 1);

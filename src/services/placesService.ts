@@ -1,4 +1,5 @@
-import { isSupabaseConfigured, supabase, tourismFrom } from '@/lib/supabase';
+import { isSupabaseConfigured, tourismFrom } from '@/lib/supabase';
+import { getSessionToken, PlacesApiError, placesGet, placesPost, submitPlace } from './placesApi';
 import { normalizeCategoryLabel } from '@/lib/constants';
 import { findLocalDuplicatePlaceName, listLocalPlaces, saveLocalPlace } from './localStorageProvider';
 import { listLocalStagingPlaces, listLocalRejectedPlaces, listLocalDuplicateSuggestions } from './localStorageProvider';
@@ -54,40 +55,63 @@ export async function listApprovedPlaces(filters: PlaceFilters = {}, options?: {
     return localRows;
   }
 }
-export async function listStagingPlaces() { if (!isSupabaseConfigured) return listLocalStagingPlaces(); const { data, error } = await supabase.from('staging_places').select('*').eq('status', 'pending').order('updated_at', { ascending: false }); if (error) throw error; return (data || []) as PlaceRecord[]; }
+export async function listStagingPlaces() {
+  if (!isSupabaseConfigured) return listLocalStagingPlaces();
+  const { data } = await placesGet({ list: 'pending' });
+  return data as PlaceRecord[];
+}
 
 export async function listRejectedPlaces() {
   if (!isSupabaseConfigured) return listLocalRejectedPlaces();
-  const { data, error } = await supabase
-    .from('staging_places')
-    .select('*')
-    .eq('status', 'rejected')
-    .order('updated_at', { ascending: false });
-  if (error) throw error;
-  return (data || []) as PlaceRecord[];
+  const { data } = await placesGet({ list: 'rejected' });
+  return data as PlaceRecord[];
 }
-export async function getPlaceById(id: string, table: 'staging_places' | 'production_places' = 'production_places') { const query = table === 'production_places' ? tourismFrom(table) : supabase.from(table); const { data, error } = await query.select('*').eq('id', id).single(); if (error) throw error; return data as PlaceRecord; }
-export async function findDuplicatePlaceName(name: string, excludeId?: string) { if (!isSupabaseConfigured) return findLocalDuplicatePlaceName(name, excludeId); let query = supabase.from('staging_places').select('id,name,status').ilike('name', text(name)); if (excludeId) query = query.neq('id', excludeId); const { data, error } = await query.limit(1); if (error) throw error; return data?.[0] || null; }
-export async function saveStagingPlace(place: PlaceRecord) {
-  const localSaved = saveLocalPlace({ ...place, status: place.status || 'pending' });
-  if (!isSupabaseConfigured) return localSaved;
-  try {
-    const payload = toSafeStagingPayload(place);
-    const { data, error } = place.id
-      ? await supabase.from('staging_places').update(payload).eq('id', place.id).select().single()
-      : await supabase.from('staging_places').insert(payload).select().single();
-    if (error) throw error;
+
+export async function getPlaceById(id: string, table: 'staging_places' | 'production_places' = 'production_places') {
+  if (table === 'staging_places') {
+    const { data } = await placesGet({ id, table: 'staging' });
     return data as PlaceRecord;
+  }
+  const { data, error } = await tourismFrom('production_places').select('*').eq('id', id).single();
+  if (error) throw error;
+  return data as PlaceRecord;
+}
+
+/** Only editors may read the staging queue; for everyone else there is no duplicate hint. */
+export async function findDuplicatePlaceName(name: string, excludeId?: string) {
+  if (!isSupabaseConfigured) return findLocalDuplicatePlaceName(name, excludeId);
+  if (!(await getSessionToken())) return null;
+  try {
+    const { data } = await placesPost({ action: 'duplicate', name: text(name), excludeId });
+    return data as PlaceRecord | null;
   } catch (error) {
-    return localSaved;
+    if (error instanceof PlacesApiError && (error.status === 401 || error.status === 403)) return null;
+    throw error;
   }
 }
+
+/**
+ * A record without id is a public submission; one with id is an editor's change to a staging row.
+ * A remote failure throws: reporting a browser-only copy as saved loses the submission.
+ * `ignored_fields` lists filled-in fields the database has no column for.
+ */
+export async function saveStagingPlace(place: PlaceRecord): Promise<PlaceRecord & { ignored_fields?: string[] }> {
+  if (!isSupabaseConfigured) return saveLocalPlace({ ...place, status: place.status || 'pending' });
+  const payload = toSafeStagingPayload(place);
+  if (place.id) {
+    const { data, ignored_fields } = await placesPost({ action: 'update', id: place.id, place: payload });
+    return { ...(data as PlaceRecord), ignored_fields };
+  }
+  const { id, ignored_fields } = await submitPlace(payload);
+  return { ...payload, id: id as string, ignored_fields };
+}
+
 export async function deletePlace(id: string, table: 'staging_places' | 'production_places') {
   if (!isSupabaseConfigured) {
     const { deleteLocalPlace } = await import('./localStorageProvider');
     return deleteLocalPlace(id, table);
   }
-  const { error } = await supabase.from(table).delete().eq('id', id); if (error) throw error;
+  await placesPost({ action: 'delete', id, table });
 }
 
 

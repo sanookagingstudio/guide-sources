@@ -1,75 +1,52 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import crypto from 'crypto';
 
+// Admin-only diagnostics, fail-closed (security fix 2026-11-26: the previous version answered anonymous
+// requests with every user's id + email via the service role, plus key hashes).
+// - no bearer token          -> 401, nothing else
+// - invalid session          -> 401
+// - signed in but not admin  -> 403
+// - admin                    -> configuration booleans and the caller's own id/role only.
+// It never lists other users and never returns key material, key lengths or key hashes.
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL || '';
 const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || '';
 const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 
-const hash = (value: string) => value ? crypto.createHash('sha256').update(value).digest('hex').slice(0, 16) : 'EMPTY';
+export const dynamic = 'force-dynamic';
+
+const json = (status: number, body: Record<string, unknown>) =>
+  NextResponse.json(body, { status, headers: { 'cache-control': 'no-store' } });
 
 export async function GET(request: NextRequest) {
   const authHeader = request.headers.get('authorization') || '';
   const token = authHeader.replace(/^Bearer\s+/i, '').trim();
-
-  const result: any = {
-    runtime_env: {
-      url: supabaseUrl,
-      anon_length: anonKey.length,
-      anon_hash: hash(anonKey),
-      service_length: serviceRoleKey.length,
-      service_hash: hash(serviceRoleKey),
-    },
-    token: {
-      provided: Boolean(token),
-      length: token.length,
-    },
-    checks: {},
-  };
+  if (!token) return json(401, { error: 'Missing bearer token' });
+  if (!supabaseUrl || !anonKey || !serviceRoleKey) return json(500, { error: 'Server configuration incomplete' });
 
   try {
-    const anon = createClient(supabaseUrl, anonKey, {
-      auth: { persistSession: false, autoRefreshToken: false },
+    const anon = createClient(supabaseUrl, anonKey, { auth: { persistSession: false, autoRefreshToken: false } });
+    const { data: userData, error: userError } = await anon.auth.getUser(token);
+    if (userError || !userData.user) return json(401, { error: 'Invalid session' });
+
+    const service = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
+    const { data: roles, error: rolesError } = await service
+      .from('user_roles')
+      .select('role')
+      .eq('user_id', userData.user.id);
+    if (rolesError) return json(500, { error: 'Role lookup failed' });
+    if (!(roles ?? []).some((r: { role: string }) => r.role === 'admin')) return json(403, { error: 'Admin only' });
+
+    return json(200, {
+      ok: true,
+      runtime_env: {
+        url_configured: supabaseUrl.length > 0,
+        anon_configured: anonKey.length > 0,
+        service_configured: serviceRoleKey.length > 0,
+      },
+      caller: { id: userData.user.id, role: 'admin' },
+      checks: { session_valid: true, user_roles_readable: true },
     });
-
-    if (token) {
-      const { data, error } = await anon.auth.getUser(token);
-      result.checks.anon_get_user = error
-        ? { ok: false, error: error.message }
-        : { ok: true, user_id: data.user?.id, email: data.user?.email };
-    }
-
-    const service = createClient(supabaseUrl, serviceRoleKey, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
-
-    const list = await service.auth.admin.listUsers({ page: 1, perPage: 1000 });
-    result.checks.service_list_users = list.error
-      ? { ok: false, error: list.error.message }
-      : { ok: true, users: list.data.users.map((u) => ({ id: u.id, email: u.email })) };
-
-    const roles = await service.from('user_roles').select('user_id, role').order('user_id');
-    result.checks.service_user_roles = roles.error
-      ? { ok: false, error: roles.error.message }
-      : { ok: true, rows: roles.data };
-
-    if (result.checks.anon_get_user?.ok) {
-      const exact = await service
-        .from('user_roles')
-        .select('user_id, role')
-        .eq('user_id', result.checks.anon_get_user.user_id);
-
-      result.checks.exact_role_for_token_user = exact.error
-        ? { ok: false, error: exact.error.message }
-        : { ok: true, rows: exact.data };
-    }
-
-    return NextResponse.json(result);
-  } catch (e) {
-    result.fatal = {
-      message: String(e),
-      stack: e instanceof Error ? e.stack : null,
-    };
-    return NextResponse.json(result, { status: 500 });
+  } catch {
+    return json(500, { error: 'Diagnostics failed' });
   }
 }
