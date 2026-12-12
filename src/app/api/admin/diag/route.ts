@@ -12,6 +12,46 @@ export async function GET(request: NextRequest) {
   const authHeader = request.headers.get('authorization') || '';
   const token = authHeader.replace(/^Bearer\s+/i, '').trim();
 
+  if (!supabaseUrl || !anonKey || !serviceRoleKey) {
+    return NextResponse.json({ error: 'Supabase server env missing' }, { status: 500 });
+  }
+
+  if (!token) {
+    return NextResponse.json({ error: 'Missing bearer token' }, { status: 401 });
+  }
+
+  // SECURITY GATE (added — this route previously ran with NO auth check at all:
+  // any caller with any valid Supabase session token, admin or not, got back the
+  // full user list, every user_roles row, and sha256 prefixes of the anon/service
+  // keys. Require an admin role before returning anything, same as the sibling
+  // /api/admin/me and /api/admin/users routes.)
+  const anonForAuth = createClient(supabaseUrl, anonKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  const { data: callerData, error: callerError } = await anonForAuth.auth.getUser(token);
+  if (callerError || !callerData.user) {
+    return NextResponse.json({ error: callerError?.message || 'Invalid session' }, { status: 401 });
+  }
+
+  const serviceForAuth = createClient(supabaseUrl, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  const { data: callerRoleRows, error: callerRoleError } = await serviceForAuth
+    .from('user_roles')
+    .select('role')
+    .eq('user_id', callerData.user.id);
+
+  if (callerRoleError) {
+    return NextResponse.json({ error: callerRoleError.message }, { status: 500 });
+  }
+
+  const callerRoles = (callerRoleRows || []).map((row) => row.role);
+  if (!callerRoles.includes('admin')) {
+    return NextResponse.json({ error: 'Admin role required' }, { status: 403 });
+  }
+
   const result: any = {
     runtime_env: {
       url: supabaseUrl,
@@ -28,20 +68,14 @@ export async function GET(request: NextRequest) {
   };
 
   try {
-    const anon = createClient(supabaseUrl, anonKey, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
+    const anon = anonForAuth;
 
-    if (token) {
-      const { data, error } = await anon.auth.getUser(token);
-      result.checks.anon_get_user = error
-        ? { ok: false, error: error.message }
-        : { ok: true, user_id: data.user?.id, email: data.user?.email };
-    }
+    const { data, error } = await anon.auth.getUser(token);
+    result.checks.anon_get_user = error
+      ? { ok: false, error: error.message }
+      : { ok: true, user_id: data.user?.id, email: data.user?.email };
 
-    const service = createClient(supabaseUrl, serviceRoleKey, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
+    const service = serviceForAuth;
 
     const list = await service.auth.admin.listUsers({ page: 1, perPage: 1000 });
     result.checks.service_list_users = list.error
