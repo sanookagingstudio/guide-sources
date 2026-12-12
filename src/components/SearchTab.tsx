@@ -6,12 +6,14 @@ import { listPlaceMedia, type PlaceMedia } from '@/services/mediaService';
 
 export default function SearchTab({ refreshKey, onEdit }: { refreshKey: number; onEdit: (place: PlaceRecord) => void }) {
   const [places, setPlaces] = useState<PlaceRecord[]>([]);
+  const [loading, setLoading] = useState(true);
   const [selectedPlaceIds, setSelectedPlaceIds] = useState<Record<string, boolean>>({});
   const [media, setMedia] = useState<Record<string, PlaceMedia[]>>({});
   const [warning, setWarning] = useState('');
   const [filters, setFilters] = useState({ keyword: '', province: '', category: '', sub_category: '', amenity: '', alert: '', rating: 0 });
 
   const loadPlaces = async () => {
+    setLoading(true);
     try {
       setWarning('');
       const rows = await listApprovedPlaces({ keyword: filters.keyword, province: filters.province, category: filters.category, sub_category: filters.sub_category, amenities: filters.amenity ? [filters.amenity] : [], alerts: filters.alert ? [filters.alert] : [], rating: filters.rating || undefined }, { onWarning: setWarning });
@@ -25,6 +27,8 @@ export default function SearchTab({ refreshKey, onEdit }: { refreshKey: number; 
     } catch (e) {
       setWarning(e instanceof Error ? e.message : 'ไม่สามารถโหลดข้อมูลค้นหาได้ในตอนนี้ แต่จะใช้ข้อมูลในเบราว์เซอร์แทน');
       setPlaces([]);
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -143,8 +147,9 @@ export default function SearchTab({ refreshKey, onEdit }: { refreshKey: number; 
       </div>
     </div>
     {warning && <div className="bg-amber-950/80 border border-amber-700 rounded-xl p-3 text-sm text-amber-100">{warning}</div>}
-    {!warning && places.length === 0 && <div className="travel-card p-4 text-sm text-slate-200">ไม่พบสถานที่ที่ตรงกับเงื่อนไข — ลองลบตัวกรองหรือค้นหาด้วยคำอื่น</div>}
-    <div className="gs-search-result-head"><h3 className="travel-section-title">ผลการค้นหา {places.length} รายการ</h3><div className="gs-export-bar"><div><p className="gs-export-label">Export</p><p className="gs-export-count">{selectedPlaces.length ? `${selectedPlaces.length} selected` : `${places.length} current results`}</p></div><div className="gs-export-actions"><button className="travel-btn travel-btn--success px-3 py-2 rounded text-xs disabled:opacity-50" type="button" disabled={exportRows.length === 0} onClick={exportCsv}>CSV</button><button className="travel-btn travel-btn--secondary px-3 py-2 rounded text-xs disabled:opacity-50" type="button" disabled={exportRows.length === 0} onClick={exportJson}>JSON</button>{selectedPlaces.length > 0 && <button className="travel-btn px-3 py-2 rounded text-xs" type="button" onClick={clearSelectedPlaces}>Clear</button>}</div></div></div>
+    {loading && <div className="travel-card p-4 text-sm text-slate-200" role="status" aria-live="polite">กำลังโหลดข้อมูลสถานที่…</div>}
+    {!warning && !loading && places.length === 0 && <div className="travel-card p-4 text-sm text-slate-200">ไม่พบสถานที่ที่ตรงกับเงื่อนไข — ลองลบตัวกรองหรือค้นหาด้วยคำอื่น</div>}
+    <div className="gs-search-result-head"><h3 className="travel-section-title">ผลการค้นหา {loading ? '…' : `${places.length} รายการ`}</h3><div className="gs-export-bar"><div><p className="gs-export-label">Export</p><p className="gs-export-count">{loading ? 'กำลังโหลด…' : selectedPlaces.length ? `${selectedPlaces.length} selected` : `${places.length} current results`}</p></div><div className="gs-export-actions"><button className="travel-btn travel-btn--success px-3 py-2 rounded text-xs disabled:opacity-50" type="button" disabled={loading || exportRows.length === 0} onClick={exportCsv}>CSV</button><button className="travel-btn travel-btn--secondary px-3 py-2 rounded text-xs disabled:opacity-50" type="button" disabled={loading || exportRows.length === 0} onClick={exportJson}>JSON</button>{selectedPlaces.length > 0 && <button className="travel-btn px-3 py-2 rounded text-xs" type="button" onClick={clearSelectedPlaces}>Clear</button>}</div></div></div>
     <div className="gs-results-list">
       {places.map((p) => {
         const normalizedCategory = normalizeCategoryLabel(p.category || '');
