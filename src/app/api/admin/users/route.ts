@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { serverEnv, maskServerKey } from '@/lib/serverEnv';
+import { TOURISM_SCHEMA } from '@/lib/tourismSchema';
 
 const supabaseUrl = serverEnv.SUPABASE_URL;
 const anonKey = serverEnv.SUPABASE_ANON_KEY;
@@ -35,8 +36,9 @@ async function requireAdmin(request: NextRequest) {
   const service = createClient(supabaseUrl, serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+  const tourism = service.schema(TOURISM_SCHEMA);
 
-  const { data: roleRows, error: roleError } = await service
+  const { data: roleRows, error: roleError } = await tourism
     .from('user_roles')
     .select('role')
     .eq('user_id', userData.user.id);
@@ -46,19 +48,19 @@ async function requireAdmin(request: NextRequest) {
   const roles = (roleRows || []).map((row) => row.role);
   if (!roles.includes('admin')) return { error: json(403, { error: 'Admin role required' }) };
 
-  return { service };
+  return { service, tourism };
 }
 
 export async function GET(request: NextRequest) {
   const gate = await requireAdmin(request);
   if ('error' in gate) return gate.error;
 
-  const { service } = gate;
+  const { service, tourism } = gate;
 
   const { data: authData, error: authError } = await service.auth.admin.listUsers({ page: 1, perPage: 1000 });
   if (authError) return json(500, { error: authError.message });
 
-  const { data: roleRows, error: roleError } = await service
+  const { data: roleRows, error: roleError } = await tourism
     .from('user_roles')
     .select('user_id, role, created_at, updated_at')
     .order('created_at', { ascending: false });
@@ -94,7 +96,7 @@ export async function PATCH(request: NextRequest) {
   const gate = await requireAdmin(request);
   if ('error' in gate) return gate.error;
 
-  const { service } = gate;
+  const { tourism } = gate;
   const body = await request.json();
 
   const user_id = String(body.user_id || '');
@@ -106,25 +108,25 @@ export async function PATCH(request: NextRequest) {
 
   // Normalize: user_roles currently may have duplicate rows or no row.
   // Delete all role rows for this user, then insert exactly one verified row.
-  const before = await service
+  const before = await tourism
     .from('user_roles')
     .select('user_id, role')
     .eq('user_id', user_id);
 
-  const remove = await service
+  const remove = await tourism
     .from('user_roles')
     .delete()
     .eq('user_id', user_id);
 
   if (remove.error) return json(500, { error: remove.error.message, stage: 'delete_existing_roles' });
 
-  const insert = await service
+  const insert = await tourism
     .from('user_roles')
     .insert({ user_id, role, updated_at: new Date().toISOString() });
 
   if (insert.error) return json(500, { error: insert.error.message, stage: 'insert_verified_role' });
 
-  const after = await service
+  const after = await tourism
     .from('user_roles')
     .select('user_id, role')
     .eq('user_id', user_id);
@@ -157,13 +159,13 @@ export async function DELETE(request: NextRequest) {
   const gate = await requireAdmin(request);
   if ('error' in gate) return gate.error;
 
-  const { service } = gate;
+  const { service, tourism } = gate;
   const body = await request.json();
 
   const user_id = String(body.user_id || '');
   if (!user_id) return json(400, { error: 'Invalid user_id' });
 
-  const roleDelete = await service.from('user_roles').delete().eq('user_id', user_id);
+  const roleDelete = await tourism.from('user_roles').delete().eq('user_id', user_id);
   if (roleDelete.error) return json(500, { error: roleDelete.error.message });
 
   const authDelete = await service.auth.admin.deleteUser(user_id);
@@ -176,7 +178,7 @@ export async function POST(request: NextRequest) {
   const gate = await requireAdmin(request);
   if ('error' in gate) return gate.error;
 
-  const { service } = gate;
+  const { service, tourism } = gate;
   const body = await request.json();
 
   const email = String(body.email || '').trim().toLowerCase();
@@ -227,7 +229,7 @@ export async function POST(request: NextRequest) {
     user = updated.data.user || user;
   }
 
-  const { error: roleError } = await service.from('user_roles').upsert({
+  const { error: roleError } = await tourism.from('user_roles').upsert({
     user_id: user.id,
     role,
     updated_at: new Date().toISOString(),

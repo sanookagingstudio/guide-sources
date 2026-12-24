@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import crypto from 'crypto';
+import { TOURISM_SCHEMA } from '@/lib/tourismSchema';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL || '';
 const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || '';
@@ -38,7 +39,8 @@ export async function GET(request: NextRequest) {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
-  const { data: callerRoleRows, error: callerRoleError } = await serviceForAuth
+  const tourism = serviceForAuth.schema(TOURISM_SCHEMA);
+  const { data: callerRoleRows, error: callerRoleError } = await tourism
     .from('user_roles')
     .select('role')
     .eq('user_id', callerData.user.id);
@@ -82,13 +84,13 @@ export async function GET(request: NextRequest) {
       ? { ok: false, error: list.error.message }
       : { ok: true, users: list.data.users.map((u) => ({ id: u.id, email: u.email })) };
 
-    const roles = await service.from('user_roles').select('user_id, role').order('user_id');
+    const roles = await tourism.from('user_roles').select('user_id, role').order('user_id');
     result.checks.service_user_roles = roles.error
       ? { ok: false, error: roles.error.message }
       : { ok: true, rows: roles.data };
 
     if (result.checks.anon_get_user?.ok) {
-      const exact = await service
+      const exact = await tourism
         .from('user_roles')
         .select('user_id, role')
         .eq('user_id', result.checks.anon_get_user.user_id);

@@ -1,4 +1,4 @@
-import { isSupabaseConfigured, supabase, tourismFrom } from '@/lib/supabase';
+import { isSupabaseConfigured, tourismFrom } from '@/lib/supabase';
 import { normalizeCategoryLabel } from '@/lib/constants';
 import { findLocalDuplicatePlaceName, listLocalPlaces, saveLocalPlace } from './localStorageProvider';
 import { listLocalStagingPlaces, listLocalRejectedPlaces, listLocalDuplicateSuggestions } from './localStorageProvider';
@@ -54,40 +54,37 @@ export async function listApprovedPlaces(filters: PlaceFilters = {}, options?: {
     return localRows;
   }
 }
-export async function listStagingPlaces() { if (!isSupabaseConfigured) return listLocalStagingPlaces(); const { data, error } = await supabase.from('staging_places').select('*').eq('status', 'pending').order('updated_at', { ascending: false }); if (error) throw error; return (data || []) as PlaceRecord[]; }
+export async function listStagingPlaces() { if (!isSupabaseConfigured) return listLocalStagingPlaces(); const { data, error } = await tourismFrom('staging_places').select('*').eq('status', 'pending').order('updated_at', { ascending: false }); if (error) throw error; return (data || []) as PlaceRecord[]; }
 
 export async function listRejectedPlaces() {
   if (!isSupabaseConfigured) return listLocalRejectedPlaces();
-  const { data, error } = await supabase
-    .from('staging_places')
+  const { data, error } = await tourismFrom('staging_places')
     .select('*')
     .eq('status', 'rejected')
     .order('updated_at', { ascending: false });
   if (error) throw error;
   return (data || []) as PlaceRecord[];
 }
-export async function getPlaceById(id: string, table: 'staging_places' | 'production_places' = 'production_places') { const query = table === 'production_places' ? tourismFrom(table) : supabase.from(table); const { data, error } = await query.select('*').eq('id', id).single(); if (error) throw error; return data as PlaceRecord; }
-export async function findDuplicatePlaceName(name: string, excludeId?: string) { if (!isSupabaseConfigured) return findLocalDuplicatePlaceName(name, excludeId); let query = supabase.from('staging_places').select('id,name,status').ilike('name', text(name)); if (excludeId) query = query.neq('id', excludeId); const { data, error } = await query.limit(1); if (error) throw error; return data?.[0] || null; }
+export async function getPlaceById(id: string, table: 'staging_places' | 'production_places' = 'production_places') { const query = tourismFrom(table); const { data, error } = await query.select('*').eq('id', id).single(); if (error) throw error; return data as PlaceRecord; }
+export async function findDuplicatePlaceName(name: string, excludeId?: string) { if (!isSupabaseConfigured) return findLocalDuplicatePlaceName(name, excludeId); let query = tourismFrom('staging_places').select('id,name,status').ilike('name', text(name)); if (excludeId) query = query.neq('id', excludeId); const { data, error } = await query.limit(1); if (error) throw error; return data?.[0] || null; }
 export async function saveStagingPlace(place: PlaceRecord) {
   const localSaved = saveLocalPlace({ ...place, status: place.status || 'pending' });
   if (!isSupabaseConfigured) return localSaved;
-  try {
-    const payload = toSafeStagingPayload(place);
-    const { data, error } = place.id
-      ? await supabase.from('staging_places').update(payload).eq('id', place.id).select().single()
-      : await supabase.from('staging_places').insert(payload).select().single();
-    if (error) throw error;
-    return data as PlaceRecord;
-  } catch (error) {
-    return localSaved;
-  }
+  // R375: no silent localStorage fallback in Supabase mode. A failed remote write must surface
+  // (caller shows the error); pretending it saved locally hides schema/permission failures.
+  const payload = toSafeStagingPayload(place);
+  const { data, error } = place.id
+    ? await tourismFrom('staging_places').update(payload).eq('id', place.id).select().single()
+    : await tourismFrom('staging_places').insert(payload).select().single();
+  if (error) throw new Error('Staging place save failed: ' + error.message);
+  return data as PlaceRecord;
 }
 export async function deletePlace(id: string, table: 'staging_places' | 'production_places') {
   if (!isSupabaseConfigured) {
     const { deleteLocalPlace } = await import('./localStorageProvider');
     return deleteLocalPlace(id, table);
   }
-  const { error } = await supabase.from(table).delete().eq('id', id); if (error) throw error;
+  const { error } = await tourismFrom(table).delete().eq('id', id); if (error) throw error;
 }
 
 

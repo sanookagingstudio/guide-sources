@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { serverEnv, maskServerKey } from '@/lib/serverEnv';
+import { TOURISM_SCHEMA } from '@/lib/tourismSchema';
 
 const supabaseUrl = serverEnv.SUPABASE_URL;
 const anonKey = serverEnv.SUPABASE_ANON_KEY;
@@ -36,7 +37,7 @@ export async function GET(request: NextRequest) {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
-  const { data: roleRows, error: roleError } = await service
+  const { data: roleRows, error: roleError } = await service.schema(TOURISM_SCHEMA)
     .from('user_roles')
     .select('user_id, role')
     .eq('user_id', userData.user.id);

@@ -1,4 +1,4 @@
-import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import { isSupabaseConfigured, supabase, tourismFrom } from '@/lib/supabase';
 import type { PlaceRecord } from './placesService';
 import { 
   approveLocalPlace, 
@@ -63,7 +63,7 @@ export async function getCurrentAdminRole() {
 export async function logAdminAction(action: string, entityType: string, entityId?: string, details?: unknown) {
   if (!isSupabaseConfigured) { logLocalAdminAction(action, entityType, entityId, details); return; }
   const { data: userData } = await supabase.auth.getUser();
-  await supabase.from('admin_audit_logs').insert({ admin_user_id: userData.user?.id, action, entity_type: entityType, entity_id: entityId, details });
+  await tourismFrom('admin_audit_logs').insert({ admin_user_id: userData.user?.id, action, entity_type: entityType, entity_id: entityId, details });
 }
 export async function approvePlace(place: PlaceRecord) {
   if (!isSupabaseConfigured) return approveLocalPlace(place);
@@ -85,8 +85,7 @@ export async function approvePlace(place: PlaceRecord) {
     updated_at: new Date().toISOString()
   };
 
-  const { data, error } = await supabase
-    .from('production_places')
+  const { data, error } = await tourismFrom('production_places')
     .insert(payload)
     .select()
     .single();
@@ -95,8 +94,7 @@ export async function approvePlace(place: PlaceRecord) {
     throw new Error('Approve production insert failed: ' + error.message);
   }
 
-  const stagingResult = await supabase
-    .from('staging_places')
+  const stagingResult = await tourismFrom('staging_places')
     .update({ status: 'approved', updated_at: new Date().toISOString() })
     .eq('id', place.id);
 
@@ -108,11 +106,11 @@ export async function approvePlace(place: PlaceRecord) {
 }
 export async function rejectPlace(id: string, reason: string) {
   if (!isSupabaseConfigured) return rejectLocalPlace(id, reason);
-  const { error } = await supabase.from('staging_places').update({ status: 'rejected', rejection_reason: reason, updated_at: new Date().toISOString() }).eq('id', id); if (error) throw error; await logAdminAction('reject', 'place', id, { reason });
+  const { error } = await tourismFrom('staging_places').update({ status: 'rejected', rejection_reason: reason, updated_at: new Date().toISOString() }).eq('id', id); if (error) throw error; await logAdminAction('reject', 'place', id, { reason });
 }
-export async function listAuditLogs() { if (!isSupabaseConfigured) return listLocalAuditLogs(); const { data, error } = await supabase.from('admin_audit_logs').select('*').order('created_at', { ascending: false }).limit(50); if (error) throw error; return data || []; }
-export async function listUserRoles() { if (!isSupabaseConfigured) return listLocalUserRoles(); const { data, error } = await supabase.from('user_roles').select('*').order('created_at', { ascending: false }); if (error) throw error; return data || []; }
-export async function upsertUserRole(user_id: string, role: AdminRole) { if (!isSupabaseConfigured) return upsertLocalUserRole(user_id, role); const { error } = await supabase.from('user_roles').upsert({ user_id, role }); if (error) throw error; await logAdminAction('upsert_role', 'user_role', user_id, { role }); }
+export async function listAuditLogs() { if (!isSupabaseConfigured) return listLocalAuditLogs(); const { data, error } = await tourismFrom('admin_audit_logs').select('*').order('created_at', { ascending: false }).limit(50); if (error) throw error; return data || []; }
+export async function listUserRoles() { if (!isSupabaseConfigured) return listLocalUserRoles(); const { data, error } = await tourismFrom('user_roles').select('*').order('created_at', { ascending: false }); if (error) throw error; return data || []; }
+export async function upsertUserRole(user_id: string, role: AdminRole) { if (!isSupabaseConfigured) return upsertLocalUserRole(user_id, role); const { error } = await tourismFrom('user_roles').upsert({ user_id, role }); if (error) throw error; await logAdminAction('upsert_role', 'user_role', user_id, { role }); }
 
 export async function addUser(display_name: string, email: string, role: AdminRole, password?: string): Promise<LocalUser> {
   if (!isSupabaseConfigured) return addLocalUser(display_name, email, role);

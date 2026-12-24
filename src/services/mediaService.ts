@@ -1,6 +1,6 @@
 import { MEDIA_UPLOAD_ENABLED } from '@/lib/constants';
 import { hasRealSupabaseConfig, isPlaceholderValue } from '@/lib/env';
-import { supabase } from '@/lib/supabase';
+import { supabase, tourismFrom } from '@/lib/supabase';
 import type { PlaceMedia } from './mediaTypes';
 export type { PlaceMedia };
 
@@ -8,7 +8,7 @@ const mediaDisabled = () => !hasRealSupabaseConfig || !MEDIA_UPLOAD_ENABLED || i
 
 export async function listPlaceMedia(placeId: string) {
   if (mediaDisabled()) return [];
-  const { data, error } = await supabase.from('place_media').select('*').or(`place_id.eq.${placeId},staging_place_id.eq.${placeId}`).order('created_at');
+  const { data, error } = await tourismFrom('place_media').select('*').or(`place_id.eq.${placeId},staging_place_id.eq.${placeId}`).order('created_at');
   if (error) throw error;
   return (data || []) as PlaceMedia[];
 }
@@ -21,7 +21,7 @@ export async function uploadPlaceMedia(placeId: string, file: File, mediaType: '
   if (uploadError) throw uploadError;
   const { data: publicData } = supabase.storage.from('place-media').getPublicUrl(path);
   const row = { place_id: staging ? null : placeId, staging_place_id: staging ? placeId : null, media_type: mediaType, storage_bucket: 'place-media', storage_path: path, public_url: publicData.publicUrl };
-  const { data, error } = await supabase.from('place_media').insert(row).select().single();
+  const { data, error } = await tourismFrom('place_media').insert(row).select().single();
   if (error) throw error;
   return data as PlaceMedia;
 }
