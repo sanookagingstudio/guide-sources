@@ -33,6 +33,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!alive) return;
       setSession(data.session ?? null);
       setLoading(false);
+    }).catch((error) => {
+      // A network hiccup here must not leave `loading` stuck true forever --
+      // every gated screen (AuthPanel, AdminTab) waits on it. Fail closed to
+      // signed-out instead of hanging indefinitely.
+      if (!alive) return;
+      console.error('AUTH_GET_SESSION_FAILED', error);
+      setSession(null);
+      setLoading(false);
     });
 
     const { data } = supabase.auth.onAuthStateChange((_event, nextSession) => {

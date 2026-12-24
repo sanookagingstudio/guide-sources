@@ -11,15 +11,23 @@ export default function UpdatePasswordPage() {
 
   useEffect(() => {
     const run = async () => {
-      const { data } = await supabase.auth.getSession();
-      if (data.session) {
-        setReady(true);
-        setMessage('Enter a new password.');
-        return;
-      }
+      try {
+        const { data } = await supabase.auth.getSession();
+        if (data.session) {
+          setReady(true);
+          setMessage('Enter a new password.');
+          return;
+        }
 
-      setReady(false);
-      setMessage('Recovery session not found. Please open the latest reset password email link again.');
+        setReady(false);
+        setMessage('Recovery session not found. Please open the latest reset password email link again.');
+      } catch (error) {
+        // Without this catch, a network hiccup leaves the page stuck on
+        // "Checking recovery session..." forever with no way to retry.
+        console.error('UPDATE_PASSWORD_GET_SESSION_FAILED', error);
+        setReady(false);
+        setMessage('Could not check the recovery session. Please open the latest reset password email link again.');
+      }
     };
 
     run();
@@ -38,17 +46,24 @@ export default function UpdatePasswordPage() {
       return;
     }
 
-    const { error } = await supabase.auth.updateUser({ password });
+    try {
+      const { error } = await supabase.auth.updateUser({ password });
 
-    if (error) {
-      setMessage(error.message);
-      return;
+      if (error) {
+        setMessage(error.message);
+        return;
+      }
+
+      setMessage('Password updated. Redirecting to app...');
+      setTimeout(() => {
+        window.location.replace('/');
+      }, 1200);
+    } catch (error) {
+      // A network failure here must surface a message, not leave the submit
+      // button looking unresponsive with no feedback.
+      console.error('UPDATE_PASSWORD_SUBMIT_FAILED', error);
+      setMessage('Could not update the password (network error). Please try again.');
     }
-
-    setMessage('Password updated. Redirecting to app...');
-    setTimeout(() => {
-      window.location.replace('/');
-    }, 1200);
   };
 
   return (
