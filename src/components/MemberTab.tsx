@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { ALERTS, AMENITIES, CATEGORIES, MEDIA_UPLOAD_ENABLED, PROVINCES, MEDIA_POLICY_TEXT, VIDEO_COST_POLICY_TEXT, getSubcategoriesForCategory, normalizeCategoryLabel } from '@/lib/constants';
+import { ALERTS, AMENITIES, CATEGORIES, MEDIA_UPLOAD_ENABLED, PROVINCES, getSubcategoriesForCategory, normalizeCategoryLabel } from '@/lib/constants';
 import type { PlaceRecord } from '@/services/placesService';
 
 export const emptyMemberPlace: PlaceRecord = { name: '', province: '', category: CATEGORIES[0], other_category: '', sub_category: '', google_maps_url: '', phone: '', recommender: '', suggestion: '', rating: 5, amenities: [], alerts: [], status: 'pending' };
@@ -90,7 +90,7 @@ export default function MemberTab({ form, setForm, onSubmit, attachFile }: Membe
         <div className="rounded-2xl border border-gray-700 bg-gray-900/40 p-4 space-y-3">
           <h3 className="text-lg font-semibold">สื่อและคุณภาพข้อมูล</h3>
           <div className="grid md:grid-cols-2 gap-3">
-            <select className="travel-input w-full p-2 bg-gray-700 rounded border border-gray-600" value={form.media_type || ''} onChange={(e) => setForm({ ...form, media_type: (e.target.value || null) as any })}>
+            <select className="travel-input w-full p-2 bg-gray-700 rounded border border-gray-600" value={form.media_type || ''} onChange={(e) => setForm({ ...form, media_type: e.target.value === 'image' || e.target.value === 'video' ? e.target.value : null })}>
               <option value="">ไม่มีสื่อ</option>
               <option value="image">รูปภาพ</option>
               <option value="video">วิดีโอ</option>

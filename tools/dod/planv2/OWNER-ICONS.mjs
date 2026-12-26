@@ -53,7 +53,6 @@ const APPS = [
 const FILES = ["icon-192.png", "icon-512.png", "maskable-192.png", "maskable-512.png", "favicon-32.png", "favicon-48.png",
   "apple-touch-icon.png", "mstile-150.png", "mstile-310.png", "icon.svg"];
 const sha256 = (b) => createHash("sha256").update(b).digest("hex").toUpperCase();
-const norm = (s) => String(s).replace(/\s+/g, "").trim();
 const isThai = (s) => /[\u0E00-\u0E7F]/.test(String(s || ""));
 
 function pngDims(bytes) {

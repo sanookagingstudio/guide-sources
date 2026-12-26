@@ -49,7 +49,7 @@ export async function listApprovedPlaces(filters: PlaceFilters = {}, options?: {
     });
     const merged = [...mergedRemote, ...localRows.filter((place) => !remoteRows.some((row) => row.id === place.id))];
     return merged;
-  } catch (error) {
+  } catch {
     options?.onWarning?.('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ จึงใช้ข้อมูลในเบราว์เซอร์แทน');
     return localRows;
   }
@@ -95,14 +95,12 @@ export async function listDuplicateSuggestions() {
 }
 
 function toSafeStagingPayload(place: PlaceRecord) {
-  const {
-    id,
-    source_staging_id,
-    created_at,
-    updated_at,
-    local_media,
-    ...payload
-  } = place;
+  const payload: PlaceRecord = { ...place };
+  delete payload.id;
+  delete payload.source_staging_id;
+  delete payload.created_at;
+  delete payload.updated_at;
+  delete payload.local_media;
 
   return {
     ...payload,

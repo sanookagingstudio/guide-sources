@@ -17,15 +17,15 @@ type AuthState = {
 const AuthContext = createContext<AuthState | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [loading, setLoading] = useState(true);
+  // R419: when Supabase is not configured the provider starts already signed-out
+  // and not loading; avoids calling setState synchronously inside the effect.
+  const [loading, setLoading] = useState(isSupabaseConfigured);
   const [session, setSession] = useState<Session | null>(null);
 
   useEffect(() => {
     let alive = true;
 
     if (!isSupabaseConfigured) {
-      setSession(null);
-      setLoading(false);
       return;
     }
 

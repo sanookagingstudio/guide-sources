@@ -3,26 +3,16 @@
 import AuthPanel from '@/components/AuthPanel';
 import { AuthProvider } from '@/components/AuthContext';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import SearchTab from '@/components/SearchTab';
 import AdminTab from '@/components/AdminTab';
 import MemberTab, { emptyMemberPlace } from '@/components/MemberTab';
-import { CATEGORIES, MEDIA_UPLOAD_ENABLED } from '@/lib/constants';
+import { MEDIA_UPLOAD_ENABLED } from '@/lib/constants';
 import { findDuplicatePlaceName, saveStagingPlace, type PlaceRecord } from '@/services/placesService';
 import { uploadPlaceMedia } from '@/services/mediaService';
 import { isSupabaseConfigured } from '@/lib/supabase';
 
 type Tab = 'search' | 'member' | 'admin';
-
-function RootRecoveryHashHandler() {
-  if (typeof window !== 'undefined') {
-    const hash = window.location.hash || '';
-    if (hash.includes('type=recovery') && !window.location.pathname.includes('/auth/update-password')) {
-      window.location.replace('/auth/update-password' + hash);
-    }
-  }
-  return null;
-}
 
 // Supabase recovery hash handler
 function GuideSourcesApp() {
@@ -32,8 +22,9 @@ function GuideSourcesApp() {
   const [message, setMessage] = useState('');
   const [pendingFiles, setPendingFiles] = useState<{file: File; type: 'image' | 'video'}[]>([]);
 
-  useEffect(() => { setMessage(form.id ? `กำลังแก้ไข: ${form.name}` : ''); }, [form.id, form.name]);
-  const editPlace = (place: PlaceRecord) => { setForm({ ...emptyMemberPlace, ...place, status: 'pending' }); setActiveTab('member'); };
+  // R419: derive the edit notice instead of calling setState synchronously from an effect.
+  const displayMessage = message || (form.id ? `กำลังแก้ไข: ${form.name}` : '');
+  const editPlace = (place: PlaceRecord) => { setMessage(''); setForm({ ...emptyMemberPlace, ...place, status: 'pending' }); setActiveTab('member'); };
   const attachFile = async (file: File | undefined, type: 'image' | 'video') => {
     if (!file) return;
     const allowedImageTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
@@ -135,7 +126,7 @@ function GuideSourcesApp() {
       <button onClick={() => setActiveTab('member')} className={`travel-tab travel-tab--member flex-1 min-h-[48px] rounded-xl border px-3 py-2 text-sm font-black ${activeTab === 'member' ? 'travel-tab--active' : ''}`}>👤 Member</button>
       <button onClick={() => setActiveTab('admin')} className={`travel-tab travel-tab--admin flex-1 min-h-[48px] rounded-xl border px-3 py-2 text-sm font-black ${activeTab === 'admin' ? 'travel-tab--active' : ''}`}>⚙️ Admin</button>
     </nav>
-    {message && <div className="mb-4 rounded-xl border border-sky-700/70 bg-sky-950/60 p-3 text-sm text-sky-100">{message}</div>}
+    {displayMessage && <div className="mb-4 rounded-xl border border-sky-700/70 bg-sky-950/60 p-3 text-sm text-sky-100">{displayMessage}</div>}
     <div className={`gs-active-tab-panel gs-active-tab-panel--${activeTab}`}>
       {activeTab === 'search' && <SearchTab refreshKey={refreshKey} onEdit={editPlace} />}
       {activeTab === 'member' && <MemberTab form={form} setForm={setForm} onSubmit={handleSubmit} attachFile={attachFile} />}

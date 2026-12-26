@@ -30,18 +30,24 @@ const writePlaces = (rows: PlaceRecord[]) => {
   if (canUseStorage()) window.localStorage.setItem(PLACE_KEY, JSON.stringify(rows));
 };
 
+const asLocalRole = (value: unknown): LocalUser['role'] => (value === 'admin' || value === 'editor' ? value : 'viewer');
+const asLocalStatus = (value: unknown): LocalUser['status'] => (value === 'disabled' ? 'disabled' : 'active');
+
 const readRoles = (): LocalUser[] => {
   if (!canUseStorage()) return [];
   try {
-    const raw = JSON.parse(window.localStorage.getItem(ROLE_KEY) || '[]');
-    return raw.map((item: any) => ({
-      user_id: item.user_id,
-      display_name: item.display_name || '',
-      email: item.email || '',
-      role: item.role || 'viewer',
-      status: item.status || 'active',
-      created_at: item.created_at || new Date().toISOString(),
-    })) as LocalUser[];
+    const raw: unknown = JSON.parse(window.localStorage.getItem(ROLE_KEY) || '[]');
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .filter((item): item is Record<string, unknown> => typeof item === 'object' && item !== null)
+      .map((item) => ({
+        user_id: typeof item.user_id === 'string' ? item.user_id : '',
+        display_name: typeof item.display_name === 'string' ? item.display_name : '',
+        email: typeof item.email === 'string' ? item.email : '',
+        role: asLocalRole(item.role),
+        status: asLocalStatus(item.status),
+        created_at: typeof item.created_at === 'string' ? item.created_at : new Date().toISOString(),
+      }));
   } catch {
     return [];
   }

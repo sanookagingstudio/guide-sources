@@ -54,7 +54,26 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Admin role required' }, { status: 403 });
   }
 
-  const result: any = {
+  type DiagCheck = {
+    ok: boolean;
+    error?: string;
+    user_id?: string;
+    email?: string | null;
+    users?: Array<{ id: string; email?: string | null }>;
+    rows?: unknown;
+  };
+  type DiagResult = {
+    runtime_env: { url: string; anon_length: number; anon_hash: string; service_length: number; service_hash: string };
+    token: { provided: boolean; length: number };
+    checks: {
+      anon_get_user?: DiagCheck;
+      service_list_users?: DiagCheck;
+      service_user_roles?: DiagCheck;
+      exact_role_for_token_user?: DiagCheck;
+    };
+    fatal?: { message: string; stack: string | null };
+  };
+  const result: DiagResult = {
     runtime_env: {
       url: supabaseUrl,
       anon_length: anonKey.length,
@@ -104,7 +123,7 @@ export async function GET(request: NextRequest) {
   } catch (e) {
     result.fatal = {
       message: String(e),
-      stack: e instanceof Error ? e.stack : null,
+      stack: e instanceof Error ? (e.stack ?? null) : null,
     };
     return NextResponse.json(result, { status: 500 });
   }

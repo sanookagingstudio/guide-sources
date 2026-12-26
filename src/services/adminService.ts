@@ -37,6 +37,15 @@ async function adminUsersApi(method: string, body?: unknown) {
   return payload;
 }
 export type { LocalUser };
+export type AdminAuditLog = {
+  id: string;
+  created_at: string;
+  action: string;
+  entity_type: string;
+  entity_id?: string | null;
+  details?: unknown;
+  admin_user_id?: string | null;
+};
 export async function getCurrentAdminRole() {
   if (!isSupabaseConfigured) return 'admin';
 
@@ -108,7 +117,7 @@ export async function rejectPlace(id: string, reason: string) {
   if (!isSupabaseConfigured) return rejectLocalPlace(id, reason);
   const { error } = await tourismFrom('staging_places').update({ status: 'rejected', rejection_reason: reason, updated_at: new Date().toISOString() }).eq('id', id); if (error) throw error; await logAdminAction('reject', 'place', id, { reason });
 }
-export async function listAuditLogs() { if (!isSupabaseConfigured) return listLocalAuditLogs(); const { data, error } = await tourismFrom('admin_audit_logs').select('*').order('created_at', { ascending: false }).limit(50); if (error) throw error; return data || []; }
+export async function listAuditLogs(): Promise<AdminAuditLog[]> { if (!isSupabaseConfigured) return listLocalAuditLogs(); const { data, error } = await tourismFrom('admin_audit_logs').select('*').order('created_at', { ascending: false }).limit(50); if (error) throw error; return (data || []) as AdminAuditLog[]; }
 export async function listUserRoles() { if (!isSupabaseConfigured) return listLocalUserRoles(); const { data, error } = await tourismFrom('user_roles').select('*').order('created_at', { ascending: false }); if (error) throw error; return data || []; }
 export async function upsertUserRole(user_id: string, role: AdminRole) { if (!isSupabaseConfigured) return upsertLocalUserRole(user_id, role); const { error } = await tourismFrom('user_roles').upsert({ user_id, role }); if (error) throw error; await logAdminAction('upsert_role', 'user_role', user_id, { role }); }
 
@@ -165,18 +174,28 @@ export async function listUsers(): Promise<LocalUser[]> {
   if (!isSupabaseConfigured) return listLocalUsers();
 
   const payload = await adminUsersApi('GET');
-  const rows = Array.isArray(payload.users) ? payload.users : [];
+  type AdminUserApiRow = {
+    user_id?: unknown;
+    email?: unknown;
+    display_name?: unknown;
+    role?: unknown;
+    status?: unknown;
+    created_at?: unknown;
+  };
+  const rows: AdminUserApiRow[] = Array.isArray(payload.users) ? (payload.users as AdminUserApiRow[]) : [];
 
-  return rows.map((user: any) => {
+  return rows.map((user) => {
     const email = String(user.email || '').trim();
     const displayName = String(user.display_name || '').trim() || email.split('@')[0] || 'User';
+    const role: AdminRole = user.role === 'admin' || user.role === 'editor' ? user.role : 'viewer';
+    const status: LocalUser['status'] = user.status === 'disabled' ? 'disabled' : 'active';
     return {
       user_id: String(user.user_id || ''),
       display_name: displayName,
       email,
-      role: (user.role || 'viewer') as AdminRole,
-      status: user.status || 'active',
-      created_at: user.created_at || new Date().toISOString(),
+      role,
+      status,
+      created_at: typeof user.created_at === 'string' && user.created_at ? user.created_at : new Date().toISOString(),
     };
   });
 }

@@ -32,7 +32,11 @@ export default function SearchTab({ refreshKey, onEdit }: { refreshKey: number; 
     }
   };
 
-  useEffect(() => { void loadPlaces(); }, [filters, refreshKey]);
+  // R419: defer loadPlaces out of the synchronous effect body (it calls setLoading synchronously).
+  useEffect(() => {
+    const timer = setTimeout(() => { void loadPlaces(); }, 0);
+    return () => clearTimeout(timer);
+  }, [filters, refreshKey]);
   useEffect(() => {
     const onRefresh = () => { void loadPlaces(); };
     window.addEventListener('guide-sources-updated', onRefresh);
@@ -53,7 +57,6 @@ export default function SearchTab({ refreshKey, onEdit }: { refreshKey: number; 
   );
 
   const exportRows = selectedPlaces.length ? selectedPlaces : places;
-  const exportScopeLabel = selectedPlaces.length ? `selected ${selectedPlaces.length}` : `all ${places.length}`;
 
   const toggleSelectedPlace = (key: string) => {
     setSelectedPlaceIds((prev) => ({ ...prev, [key]: !prev[key] }));

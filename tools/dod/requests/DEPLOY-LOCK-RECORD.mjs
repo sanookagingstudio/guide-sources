@@ -20,7 +20,7 @@
 // SAFETY: the change command is `pwsh -NoProfile -Command "exit 7"` - it touches no product, no repo, no
 // production and no credential. The run only takes the deploy lock for a few seconds and records honestly that
 // its change failed. No secret is read, printed or written.
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 

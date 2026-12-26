@@ -1,22 +1,27 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import { isSupabaseConfigured } from '@/lib/supabase';
 import { useAuth } from '@/components/AuthContext';
 import { 
   approvePlace, 
   listAuditLogs, 
-  listUserRoles, 
-  rejectPlace, 
-  upsertUserRole,
+  rejectPlace,
   addUser,
   updateUserRole,
   disableUser,
   deleteUser,
   listUsers,
+  type AdminAuditLog,
+  type AdminRole,
   type LocalUser,
 } from '@/services/adminService';
 import { deletePlace, listApprovedPlaces, listStagingPlaces, listRejectedPlaces, listDuplicateSuggestions, saveStagingPlace, type PlaceRecord } from '@/services/placesService';
+import type { LocalDuplicateSuggestion } from '@/services/localStorageProvider';
 import { importPlaces } from '@/services/importService';
+
+function asAdminRole(value: string): AdminRole {
+  return value === 'admin' || value === 'editor' ? value : 'viewer';
+}
 
 async function getRoleFromServer(token: string) {
   if (!token) {
@@ -57,16 +62,14 @@ const [authEmail, setAuthEmail] = useState<string>('');
   const [staging, setStaging] = useState<PlaceRecord[]>([]);
   const [approved, setApproved] = useState<PlaceRecord[]>([]);
   const [rejected, setRejected] = useState<PlaceRecord[]>([]);
-  const [duplicateSuggestions, setDuplicateSuggestions] = useState<any[]>([]);
-  const [logs, setLogs] = useState<any[]>([]);
+  const [duplicateSuggestions, setDuplicateSuggestions] = useState<LocalDuplicateSuggestion[]>([]);
+  const [logs, setLogs] = useState<AdminAuditLog[]>([]);
   const [roles, setRoles] = useState<LocalUser[]>([]);
   const [message, setMessage] = useState('');
-  const [busyUserId, setBusyUserId] = useState<string>('');
   const [draftRoles, setDraftRoles] = useState<Record<string, string>>({});
   const setBusyMessage = (text: string) => setMessage(text);
   const [showAuditLogs, setShowAuditLogs] = useState(false);
   const [importText, setImportText] = useState('');
-  const [newRole, setNewRole] = useState<'admin'|'editor'|'viewer'>('viewer');
   const [aiProvider, setAiProvider] = useState('jarvis-gpt4o');
   
   // User management form
@@ -140,8 +143,11 @@ const reloadRealUsers = async () => {
   const nextDraftRoles = Object.fromEntries(realUsers.map((u) => [u.user_id, u.role]));
   setDraftRoles(nextDraftRoles);
 };
-  const statusCounts = staging.reduce((acc, place) => { const status = place.status || 'pending'; acc[status] = (acc[status] || 0) + 1; return acc; }, {} as Record<string, number>);
-  useEffect(() => { load(); }, [auth.loading, auth.session?.access_token]);
+  // R419: defer load() out of the synchronous effect body (load calls setState immediately).
+  useEffect(() => {
+    const timer = setTimeout(() => { void load(); }, 0);
+    return () => clearTimeout(timer);
+  }, [auth.loading, auth.session?.access_token]);
   const guarded = async (fn: () => Promise<void>) => { try { await fn(); await load(); } catch (e) { setMessage(e instanceof Error ? e.message : 'Action failed'); } };
   if (!isLocalMode && (!role || role === 'checking')) return <div className="bg-gray-800 p-4 rounded border border-gray-700">Admin role required or role API failed.
 Email: {authEmail || '(unknown)'}
@@ -205,7 +211,7 @@ UID: {authUserId || '(unknown)'}</div>;
           <input className="travel-input w-full bg-gray-800 border border-gray-600 rounded p-2 text-xs" placeholder="Email" type="email" value={addUserEmail} onChange={(e) => setAddUserEmail(e.target.value)} />
           <input className="travel-input w-full bg-gray-800 border border-gray-600 rounded p-2 text-xs" placeholder="Temporary password / new password" type="password" value={addUserPassword} onChange={(e) => setAddUserPassword(e.target.value)} />
           <div className="flex gap-2">
-            <select className="travel-input flex-1 bg-gray-800 border border-gray-600 rounded p-2 text-xs" value={addUserRole} onChange={(e) => setAddUserRole(e.target.value as any)}>
+            <select className="travel-input flex-1 bg-gray-800 border border-gray-600 rounded p-2 text-xs" value={addUserRole} onChange={(e) => setAddUserRole(asAdminRole(e.target.value))}>
               <option value="viewer">Viewer</option>
               <option value="editor">Editor</option>
               <option value="admin">Admin</option>
@@ -267,12 +273,10 @@ UID: {authUserId || '(unknown)'}</div>;
                       className="travel-btn travel-btn--primary px-3 py-2 rounded text-xs"
                       type="button"
                       onClick={() => guarded(async () => {
-                        const nextRole = (draftRoles[user.user_id] || user.role) as any;
-                        setBusyUserId(user.user_id);
+                        const nextRole = asAdminRole(draftRoles[user.user_id] || user.role);
                         setMessage('Saving role...');
                         await updateUserRole(user.user_id, nextRole);
                         await reloadRealUsers();
-                        setBusyUserId('');
                         setMessage('Role saved as ' + nextRole + ' and verified after reload');
                       })}
                     >
@@ -283,11 +287,10 @@ UID: {authUserId || '(unknown)'}</div>;
                     {user.status === 'active' && (
                       <button className="travel-btn travel-btn--warning px-3 py-2 rounded text-xs flex-1" onClick={() => guarded(async () => { await disableUser(user.user_id); })}>Disable</button>
                     )}
-                    <button className="travel-btn travel-btn--danger px-3 py-2 rounded text-xs flex-1" onClick={() => guarded(async () => { if (confirm('Delete user?')) { setBusyUserId(user.user_id);
+                    <button className="travel-btn travel-btn--danger px-3 py-2 rounded text-xs flex-1" onClick={() => guarded(async () => { if (confirm('Delete user?')) {
                         setMessage('Deleting user role...');
                         await deleteUser(user.user_id);
                         await reloadRealUsers();
-                        setBusyUserId('');
                         setMessage('User role deleted and verified after reload'); } })}>Delete</button>
                   </div>
                 </div>
