@@ -99,11 +99,13 @@ function GuideSourcesApp() {
       if (duplicate && !confirm(`พบชื่อสถานที่ซ้ำ: ${duplicate.name} ต้องการบันทึกต่อหรือไม่?`)) return;
 
       const saved = await saveStagingPlace(form);
-      if (saved?.id) {
+      if (saved?.id && MEDIA_UPLOAD_ENABLED) {
         for (const pending of pendingFiles) await uploadPlaceMedia(saved.id, pending.file, pending.type, true);
       }
 
-      setMessage(`บันทึกสำเร็จแล้ว: ${saved?.name || form.name} บันทึกลง browser localStorage แล้วและ Search จะโหลดข้อมูลใหม่ทันที`);
+      setMessage(isSupabaseConfigured
+        ? `ส่งแล้ว: ${saved?.name || form.name} รอทีมตรวจและอนุมัติก่อนขึ้นหน้าค้นหา${pendingFiles.length && !MEDIA_UPLOAD_ENABLED ? ' (ยังแนบรูปไม่ได้)' : ''}`
+        : `บันทึกในเครื่องนี้แล้ว: ${saved?.name || form.name}`);
       setForm(emptyMemberPlace);
       setPendingFiles([]);
       setRefreshKey((v) => v + 1);

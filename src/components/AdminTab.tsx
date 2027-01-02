@@ -17,6 +17,7 @@ import {
 } from '@/services/adminService';
 import { deletePlace, listApprovedPlaces, listStagingPlaces, listRejectedPlaces, listDuplicateSuggestions, saveStagingPlace, type PlaceRecord } from '@/services/placesService';
 import { importPlaces } from '@/services/importService';
+import { PLACE_BANK_URL } from '@/services/placeSubmission';
 
 async function getRoleFromServer(token: string) {
   if (!token) {
@@ -117,11 +118,12 @@ const [authEmail, setAuthEmail] = useState<string>('');
       setRole(roleResult.role);
     }
 
-    setStaging(await listStagingPlaces());
+    // With a server, candidates are reviewed in Main Web's Place Bank; this app cannot read the queue.
+    if (isLocalMode) setStaging(await listStagingPlaces());
     setApproved(await listApprovedPlaces());
-    setRejected(await listRejectedPlaces());
-    setDuplicateSuggestions(await listDuplicateSuggestions());
-    setLogs(await listAuditLogs());
+    if (isLocalMode) setRejected(await listRejectedPlaces());
+    if (isLocalMode) setDuplicateSuggestions(await listDuplicateSuggestions());
+    setLogs(await listAuditLogs().catch(() => []));
 
     const realUsers = await listUsers();
     setRoles(realUsers);
@@ -151,6 +153,12 @@ UID: {authUserId || '(unknown)'}</div>;
     {isLocalMode && <div className="bg-emerald-950 border border-emerald-700 rounded p-2 text-sm">LOCAL ADMIN MODE: data is stored in browser localStorage for instant edits and import.</div>}
     <div className="travel-card p-4 flex justify-between items-center"><div><h3 className="travel-section-title">🧠 สมองส่วนกลาง (AI Routing)</h3><p className="travel-meta text-xs">Jarvis/Sentinel/Foresight provider agnostic monitoring readiness. JSF AI routing is disabled for now. Admin approval, search, import, and user management still work normally. Future use: Jarvis routes Q&A/actions, Sentinel monitors duplicates/risk/changes, Foresight predicts quality/demand/risk after JSF is installed.. AI_READY_WARNING_LOCK: Coming soon only — choosing Jarvis/Sentinel/Foresight will not change data, approval, search, import, or user management until JSF integration is installed.</p></div><select className="travel-input bg-gray-900 border border-gray-600 rounded p-2 text-xs" value={aiProvider} onChange={(e) => setAiProvider(e.target.value)}><option value="jarvis-gpt4o">Jarvis</option><option value="sentinel-claude">Sentinel</option><option value="foresight-gemini">Foresight</option></select></div>
 
+    {!isLocalMode && <section className="travel-card gs-admin-panel p-4">
+      <h3 className="travel-section-title mb-2">ตรวจและอนุมัติสถานที่</h3>
+      <p className="travel-meta text-xs mb-3">อนุมัติที่คลังสถานที่ของ Main Web (ต้องมีแหล่งอ้างอิง 2 แห่งและพิกัด) เมื่ออนุมัติแล้วสถานที่จะขึ้นในหน้าค้นหาของแอปนี้</p>
+      <a className="travel-btn travel-btn--success inline-block px-3 py-2 rounded text-sm" href={PLACE_BANK_URL} target="_blank" rel="noreferrer">เปิดคลังสถานที่</a>
+    </section>}
+    {isLocalMode && <>
     <section className="travel-card gs-admin-panel p-4">
       <h3 className="travel-section-title mb-3">Duplicate Suggestions ({duplicateSuggestions.length})</h3>
       <p className="travel-meta text-xs mb-3">ระบบแนะนำรายการที่อาจเป็นสถานที่เดียวกัน ยังไม่รวมให้อัตโนมัติ ต้องให้ Admin ตรวจเอง</p>
@@ -192,8 +200,8 @@ UID: {authUserId || '(unknown)'}</div>;
           </div>
         ))}
       </div>
-    </section>
-    <section className="travel-card gs-admin-panel p-4"><h3 className="travel-section-title mb-3">Production Search Data ({approved.length})</h3>{approved.map((p) => <div key={p.id} className="bg-gray-900/90 p-3 rounded-xl text-sm flex justify-between mb-2 border border-slate-700"><span className="text-slate-100">{p.name} — {p.category}</span><div className="flex gap-2"><button className="travel-btn travel-btn--purple px-2 py-1 rounded" onClick={() => onEdit(p)}>แก้ไข</button><button className="travel-btn travel-btn--danger px-2 py-1 rounded" onClick={() => guarded(async () => { await deletePlace(p.id!, 'production_places'); })}>ลบ</button></div></div>)}<button className="travel-btn travel-btn--primary mt-2 px-3 py-2 rounded text-sm" onClick={() => guarded(async () => { await saveStagingPlace({ name: 'New place', province: 'กรุงเทพมหานคร', category: 'อื่นๆ (โปรดระบุ)', rating: 5, amenities: [], alerts: [], status: 'pending' }); })}>เพิ่มข้อมูลตัวอย่างเพื่อแก้ไข</button></section>
+    </section></>}
+    <section className="travel-card gs-admin-panel p-4"><h3 className="travel-section-title mb-3">Production Search Data ({approved.length})</h3>{approved.map((p) => <div key={p.id} className="bg-gray-900/90 p-3 rounded-xl text-sm flex justify-between mb-2 border border-slate-700"><span className="text-slate-100">{p.name} — {p.category}</span>{isLocalMode && <div className="flex gap-2"><button className="travel-btn travel-btn--purple px-2 py-1 rounded" onClick={() => onEdit(p)}>แก้ไข</button><button className="travel-btn travel-btn--danger px-2 py-1 rounded" onClick={() => guarded(async () => { await deletePlace(p.id!, 'production_places'); })}>ลบ</button></div>}</div>)}{isLocalMode && <button className="travel-btn travel-btn--primary mt-2 px-3 py-2 rounded text-sm" onClick={() => guarded(async () => { await saveStagingPlace({ name: 'New place', province: 'กรุงเทพมหานคร', category: 'อื่นๆ (โปรดระบุ)', rating: 5, amenities: [], alerts: [], status: 'pending' }); })}>เพิ่มข้อมูลตัวอย่างเพื่อแก้ไข</button>}</section>
     <section className="travel-card gs-admin-panel p-4"><h3 className="travel-section-title mb-2">Import CSV/JSON</h3><textarea className="travel-input w-full h-28 bg-gray-900 border border-gray-600 rounded p-2 text-xs" value={importText} onChange={(e) => setImportText(e.target.value)} placeholder="name,province,category,rating" /><button className="travel-btn travel-btn--primary mt-2 px-3 py-2 rounded" onClick={() => guarded(async () => { const result = await importPlaces(importText); setMessage(`Imported ${result.imported}/${result.total}`); })}>Import</button></section>
     <section className="travel-card gs-admin-panel p-4">
       <h3 className="travel-section-title mb-3">👥 REAL USER MANAGEMENT</h3>

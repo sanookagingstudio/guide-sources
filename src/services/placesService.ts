@@ -1,5 +1,6 @@
 import { isSupabaseConfigured, supabase, tourismFrom } from '@/lib/supabase';
 import { normalizeCategoryLabel } from '@/lib/constants';
+import { submitPlaceCandidate } from './placeSubmission';
 import { findLocalDuplicatePlaceName, listLocalPlaces, saveLocalPlace } from './localStorageProvider';
 import { listLocalStagingPlaces, listLocalRejectedPlaces, listLocalDuplicateSuggestions } from './localStorageProvider';
 
@@ -67,20 +68,14 @@ export async function listRejectedPlaces() {
   return (data || []) as PlaceRecord[];
 }
 export async function getPlaceById(id: string, table: 'staging_places' | 'production_places' = 'production_places') { const query = table === 'production_places' ? tourismFrom(table) : supabase.from(table); const { data, error } = await query.select('*').eq('id', id).single(); if (error) throw error; return data as PlaceRecord; }
-export async function findDuplicatePlaceName(name: string, excludeId?: string) { if (!isSupabaseConfigured) return findLocalDuplicatePlaceName(name, excludeId); let query = supabase.from('staging_places').select('id,name,status').ilike('name', text(name)); if (excludeId) query = query.neq('id', excludeId); const { data, error } = await query.limit(1); if (error) throw error; return data?.[0] || null; }
+export async function findDuplicatePlaceName(name: string, excludeId?: string) {
+  // With a server the submit function rejects pending duplicates; members cannot read the candidate table.
+  return isSupabaseConfigured ? null : findLocalDuplicatePlaceName(name, excludeId);
+}
 export async function saveStagingPlace(place: PlaceRecord) {
-  const localSaved = saveLocalPlace({ ...place, status: place.status || 'pending' });
-  if (!isSupabaseConfigured) return localSaved;
-  try {
-    const payload = toSafeStagingPayload(place);
-    const { data, error } = place.id
-      ? await supabase.from('staging_places').update(payload).eq('id', place.id).select().single()
-      : await supabase.from('staging_places').insert(payload).select().single();
-    if (error) throw error;
-    return data as PlaceRecord;
-  } catch (error) {
-    return localSaved;
-  }
+  if (!isSupabaseConfigured) return saveLocalPlace({ ...place, status: place.status || 'pending' });
+  // A failed save is reported to the user; it is never kept only in this browser and called a success.
+  return submitPlaceCandidate(supabase, place);
 }
 export async function deletePlace(id: string, table: 'staging_places' | 'production_places') {
   if (!isSupabaseConfigured) {
@@ -95,23 +90,6 @@ export async function deletePlace(id: string, table: 'staging_places' | 'product
 export async function listDuplicateSuggestions() {
   if (!isSupabaseConfigured) return listLocalDuplicateSuggestions();
   return [];
-}
-
-function toSafeStagingPayload(place: PlaceRecord) {
-  const {
-    id,
-    source_staging_id,
-    created_at,
-    updated_at,
-    local_media,
-    ...payload
-  } = place;
-
-  return {
-    ...payload,
-    status: 'pending' as PlaceStatus,
-    updated_at: new Date().toISOString()
-  };
 }
 
 export async function createPendingPlace(place: PlaceRecord) {
