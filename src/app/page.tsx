@@ -77,7 +77,7 @@ function GuideSourcesApp() {
     const missing = [
       !form.name.trim() && 'ชื่อสถานที่',
       !form.province.trim() && 'จังหวัด',
-      !form.category.trim() || form.category === '-- เลือกหมวดหมู่หลัก --' && 'หมวดหมู่หลัก',
+      (!form.category.trim() || form.category === '-- เลือกหมวดหมู่หลัก --') && 'หมวดหมู่หลัก',
     ].filter(Boolean) as string[];
 
     if (missing.length) {
